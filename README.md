@@ -87,6 +87,8 @@ try (Sketerm sketerm = Sketerm.launch(options)) {
 
     System.out.println(page.evaluate("document.querySelectorAll('a').length"));
 
+    // The last frame there was may be older than the page; repainted() says whether this one is not. Sharper than the
+    // layout is wide: OpenOptions.viewport(800, 600).withDeviceScaleFactor(2.0) paints 1600 x 1200 dots.
     page.screenshot().writeTo(Path.of("page.png"));
 
     for (NetworkLog.NetworkRequest request : page.networkRequests()) {

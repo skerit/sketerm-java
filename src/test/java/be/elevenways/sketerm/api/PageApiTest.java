@@ -495,6 +495,47 @@ class PageApiTest {
     }
 
     @Test
+    @DisplayName("A view at a device scale is acknowledged, and its picture says whether it is new")
+    void aScaledViewAndWhetherItsPictureIsNew() {
+        FakeSketermServer server = new FakeSketermServer();
+        server.on("web_close", arguments -> map("backend", "headless", "closed", arguments.get("pane"),
+                "remaining", 0, "current", 0));
+        OpenOptions options = OpenOptions.viewport(815, 1110).withDeviceScaleFactor(2.0);
+        assertEquals(2.0, options.withTimeout(Duration.ofSeconds(5)).withEphemeral().withHiddenScrollbars()
+                .deviceScaleFactor(), "step 1: fluent options keep the scale");
+        assertNull(OpenOptions.viewport(815, 1110).deviceScaleFactor(), "step 1: one dot to a pixel by default");
+        for (double refused : new double[] {0.49, 4.01, Double.NaN}) {
+            assertThrows(InvalidArgsException.class, () -> options.withDeviceScaleFactor(refused), "step 1: " + refused);
+        }
+
+        server.on("web_open", facts(map("view", 7, "settled", true, "snapshot", TREE, "document", 1, "revision", 1,
+                "device_scale_factor", 2.0)));
+        Browser browser = server.browser();
+        Page page = browser.openPage("https://example.test/", options);
+        assertEquals(2.0, server.lastArguments("web_open").get("device_scale_factor"), "step 2: it reaches MCP");
+
+        for (Boolean told : new Boolean[] {true, false, null}) {
+            Map<String, Object> shot = map("width", 1, "height", 1, "__image", FakeSketermServer.imageBlock(
+                    Base64.getEncoder().encodeToString(new byte[] {1, 2, 3})));
+            if (told != null) shot.put("repainted", told);
+            server.on("web_screenshot", facts(shot));
+            assertEquals(told, page.screenshot().repainted(), "step 3: as the server tells it, or nothing");
+        }
+
+        server.on("capabilities", map("web", true));
+        assertFalse(browser.supportsRepaintedScreenshots(), "step 4: a server that names no such fact has none");
+        server.on("capabilities", map("web", true, "web_screenshot_repaint", null));
+        assertTrue(browser.supportsRepaintedScreenshots(), "step 4: not known before the helper started");
+        server.on("capabilities", map("web", true, "web_screenshot_repaint", false));
+        assertFalse(browser.supportsRepaintedScreenshots(), "step 4: a helper too old for it");
+
+        server.on("web_open", facts(map("view", 8, "settled", true, "snapshot", TREE, "document", 1, "revision", 1)));
+        assertThrows(ProtocolMismatchException.class, () -> browser.openPage("https://example.test/", options),
+                "step 5: an ignored scale closes the view");
+        assertEquals(8, argInt(server, "web_close", "pane"));
+    }
+
+    @Test
     @DisplayName("A page keeps what its navigations produced, waits for a selector and links redirect hops")
     void navigationFactsSelectorWaitsAndRedirectHops() {
 

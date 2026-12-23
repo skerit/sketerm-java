@@ -773,7 +773,8 @@ public final class Page {
     }
 
     /**
-     * A PNG of this view.
+     * A PNG of this view. {@link Screenshot#repainted} says whether it shows the page as it was when this was called
+     * ({@link Browser#supportsRepaintedScreenshots()}).
      */
     public Screenshot screenshot() {
 
@@ -793,7 +794,8 @@ public final class Page {
                         image.mimeType(),
                         width == null ? 0 : width.intValue(),
                         height == null ? 0 : height.intValue(),
-                        bytes == null ? 0 : bytes.intValue());
+                        bytes == null ? 0 : bytes.intValue(),
+                        structured.get("repainted") instanceof Boolean repainted ? repainted : null);
             }
         }
 

@@ -73,6 +73,7 @@ public final class Browser {
                     : options.colorScheme().wire());
             ToolCalls.put(arguments, "max_fps", options.maxFps());
             if (options.hideScrollbars()) arguments.put("hide_scrollbars", true);
+            ToolCalls.put(arguments, "device_scale_factor", options.deviceScaleFactor());
             if (untrusted && options.route() == null) arguments.put("route", "direct");
 
             if (options.profile() != null) {
@@ -111,6 +112,13 @@ public final class Browser {
             }
             if (options != null && options.hideScrollbars() && !Boolean.TRUE.equals(structured.get("hide_scrollbars"))) {
                 throw new ProtocolMismatchException("web_open did not acknowledge hide_scrollbars");
+            }
+            // The server keeps it in thousandths.
+            if (options != null && options.deviceScaleFactor() != null
+                    && !(structured.get("device_scale_factor") instanceof Number scale
+                    && Math.abs(scale.doubleValue() - options.deviceScaleFactor()) < 0.001)) {
+                throw new ProtocolMismatchException("web_open did not acknowledge device_scale_factor: "
+                        + options.deviceScaleFactor());
             }
             // A view opened on another route than asked is browsing somewhere the caller did
             // not choose; a proxy route must be confirmed outright.
@@ -423,6 +431,21 @@ public final class Browser {
     /** Whether headless opens can hide the page scrollbars (web_hide_scrollbars); missing means unsupported. */
     public boolean supportsHiddenScrollbars() {
         return this.capability("web_hide_scrollbars");
+    }
+
+    /**
+     * Whether {@link Page#screenshot()} shows a frame drawn after it was called ({@link Screenshot#repainted}) and not
+     * the last one there was.
+     *
+     * AIDEV-NOTE: web_screenshot_repaint is null until the headless helper's handshake, and null answers true, as
+     * {@link #supportsPrintPdfCssPage()} does: what each picture says of itself decides.
+     *
+     * @return web_screenshot_repaint true, or null before the helper started; false when the server names none
+     */
+    public boolean supportsRepaintedScreenshots() {
+        Map<String, Object> capabilities = this.calls.structured("capabilities", ToolCalls.args());
+        return capabilities.containsKey("web_screenshot_repaint")
+                && (capabilities.get("web_screenshot_repaint") == null || fact(capabilities, "web_screenshot_repaint"));
     }
 
     /** Build/platform support for Linux headless untrusted loading; absent means unsupported. */

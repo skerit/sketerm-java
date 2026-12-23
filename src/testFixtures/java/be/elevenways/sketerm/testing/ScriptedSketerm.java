@@ -139,7 +139,7 @@ public final class ScriptedSketerm implements AutoCloseable {
                 "web_capture", true, "web_downloads", true, "web_untrusted", true, "web_policy_ack", true,
                 "web_input", true, "web_frames", true, "web_stream", server.streamsEnabled,
                 "web_max_fps", true, "web_hide_scrollbars", server.hideScrollbars, "web_default_max_fps", 60,
-                "web_print_pdf", true,
+                "web_print_pdf", true, "web_screenshot_repaint", true,
                 "web_print_pdf_css_page", true, "web_network_cursor_exact", true, "web_log_url_max", 8192,
                 "web_concurrent_tabs", map("available", true, "waiting_tools",
                         List.of("web_open", "web_navigate", "web_wait", "web_eval"), "in_flight", 0),
@@ -150,7 +150,7 @@ public final class ScriptedSketerm implements AutoCloseable {
         server.on("web_close", server::close);
         server.on("web_policy", server::policy);
         server.on("web_screenshot", arguments -> server.viewFacts(arguments, map("width", 1, "height", 1,
-                "bytes", PIXEL_PNG.length, "__image", imageBlock(Base64.getEncoder().encodeToString(PIXEL_PNG)))));
+                "bytes", PIXEL_PNG.length, "repainted", true, "__image", imageBlock(Base64.getEncoder().encodeToString(PIXEL_PNG)))));
         server.on("web_wait", arguments -> server.viewFacts(arguments, map("waited_for", arguments.get("for"))));
         server.on("web_input", server::input);
         server.on("web_frame", server::frame);
@@ -437,6 +437,9 @@ public final class ScriptedSketerm implements AutoCloseable {
         }
         if (this.hideScrollbars && Boolean.TRUE.equals(arguments.get("hide_scrollbars"))) {
             answer.put("hide_scrollbars", true);
+        }
+        if (arguments.get("device_scale_factor") != null) {
+            answer.put("device_scale_factor", arguments.get("device_scale_factor"));
         }
 
         return answer;
