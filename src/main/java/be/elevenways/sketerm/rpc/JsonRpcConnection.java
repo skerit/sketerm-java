@@ -14,7 +14,11 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Request/response correlation over a {@link SketermTransport}, with one reader thread.
+ * Request/response correlation over a {@link SketermTransport}, with one reader thread and one lane that writes.
+ *
+ * AIDEV-NOTE: A child that does not read holds up whoever writes to it, for as long as it likes. Only the writing lane
+ * ever waits there: a call's deadline runs while its message is still being written, and close() ends the child, which
+ * frees the write.
  *
  * The server echoes ids as JSON integers, so every incoming id is normalised to a long before
  * it is looked up. A message whose id matches nothing pending is dropped: that covers both
@@ -27,6 +31,7 @@ public final class JsonRpcConnection implements AutoCloseable {
 
     private final SketermTransport transport;
     private final JobRunner jobRunner = JobRunner.create("sketerm-rpc");
+    private final JobRunner writer = JobRunner.createDaemonSerial("sketerm-rpc-write");
     private final AtomicLong nextId = new AtomicLong(1);
     private final Map<Long, CompletableFuture<Map<String, Object>>> pending = new ConcurrentHashMap<>();
     private final Object lifecycleLock = new Object();
@@ -74,43 +79,53 @@ public final class JsonRpcConnection implements AutoCloseable {
      */
     public Map<String, Object> call(String method, Map<String, Object> params, long timeoutMs) {
 
+        return this.exchange(method, params, timeoutMs, true);
+    }
+
+    /**
+     * Send a notification, which carries no id and expects no answer; returns once the transport took it.
+     *
+     * @throws TransportException when it does not within the per-call deadline
+     */
+    public void notify(String method, Map<String, Object> params) {
+        this.exchange(method, params, this.timeoutMs, false);
+    }
+
+    private Map<String, Object> exchange(String method, Map<String, Object> params, long timeoutMs, boolean answered) {
+
         long id = this.nextId.getAndIncrement();
 
-        Map<String, Object> request = new LinkedHashMap<>();
-        request.put("jsonrpc", "2.0");
-        request.put("id", id);
-        request.put("method", method);
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("jsonrpc", "2.0");
 
-        if (params != null) {
-            request.put("params", params);
+        if (answered) {
+            message.put("id", id);
         }
 
+        message.put("method", method);
+
+        if (params != null) {
+            message.put("params", params);
+        }
+
+        String line = Json.write(message);
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
 
         synchronized (this.lifecycleLock) {
             this.requireOpen(method);
             this.pending.put(id, future);
-
-            try {
-                this.transport.send(Json.write(request));
-            } catch (RuntimeException e) {
-                this.pending.remove(id);
-                throw e;
-            }
+            this.writer.fireAndForget(() -> this.write(line, future, answered));
         }
 
         try {
             return future.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            this.pending.remove(id);
             throw new CallTimeoutException(method, timeoutMs,
                     this.transport.describeFailureContext(), e);
         } catch (InterruptedException e) {
-            this.pending.remove(id);
             Thread.currentThread().interrupt();
             throw new TransportException("Interrupted while waiting for '" + method + "'", e);
         } catch (ExecutionException e) {
-            this.pending.remove(id);
             Throwable cause = e.getCause();
 
             if (cause instanceof RuntimeException runtime) {
@@ -118,25 +133,27 @@ public final class JsonRpcConnection implements AutoCloseable {
             }
 
             throw new TransportException("Call '" + method + "' failed", cause);
+        } finally {
+            this.pending.remove(id);
+            future.cancel(false);
         }
     }
 
-    /**
-     * Send a notification, which carries no id and expects no answer.
-     */
-    public void notify(String method, Map<String, Object> params) {
+    /** Runs on the writing lane; a message whose caller gave up before its turn came is not sent any more. */
+    private void write(String line, CompletableFuture<Map<String, Object>> outcome, boolean answered) {
 
-        Map<String, Object> message = new LinkedHashMap<>();
-        message.put("jsonrpc", "2.0");
-        message.put("method", method);
-
-        if (params != null) {
-            message.put("params", params);
+        if (outcome.isDone()) {
+            return;
         }
 
-        synchronized (this.lifecycleLock) {
-            this.requireOpen(method);
-            this.transport.send(Json.write(message));
+        try {
+            this.transport.send(line);
+
+            if (!answered) {
+                outcome.complete(Map.of());
+            }
+        } catch (RuntimeException e) {
+            this.failConnection("Writer failed: " + e.getMessage(), e);
         }
     }
 
@@ -160,6 +177,7 @@ public final class JsonRpcConnection implements AutoCloseable {
         completeAll(waiting, new TransportException("Connection closed"));
         this.transport.close();
         this.jobRunner.shutdownNow();
+        this.writer.shutdownNow();
     }
 
     private void readLoop() {
@@ -198,7 +216,8 @@ public final class JsonRpcConnection implements AutoCloseable {
             return;
         }
 
-        CompletableFuture<Map<String, Object>> future = this.pending.remove(id);
+        // The call itself takes it out of pending: until then a reply that cannot be read still fails it with the rest.
+        CompletableFuture<Map<String, Object>> future = this.pending.get(id);
 
         if (future == null) {
             return;

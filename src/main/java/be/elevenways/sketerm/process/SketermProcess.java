@@ -1,6 +1,8 @@
 package be.elevenways.sketerm.process;
 
+import be.elevenways.protoblast.common.thread.JobRunner;
 import be.elevenways.protoblast.common.util.BlastCollection;
+import be.elevenways.protoblast.common.util.Closeables;
 import be.elevenways.protoblast.server.process.CapturedOutput;
 import be.elevenways.protoblast.server.process.ProcessOutcome;
 import be.elevenways.protoblast.server.process.RunningProcess;
@@ -10,7 +12,6 @@ import be.elevenways.protoblast.server.process.SubprocessException;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
-import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
@@ -49,6 +50,9 @@ public final class SketermProcess implements AutoCloseable {
     private static final long DEFAULT_CLOSE_TIMEOUT_MS = 10_000;
     private static final long DIAGNOSTIC_GRACE_MS = 500;
     private static final int STDERR_BYTES = 64 * 1024;
+
+    private static final JobRunner END_OF_FILE =
+            JobRunner.createProcessGlobal("sketerm-eof", JobRunner.CallerContext.DETACHED);
 
     private final List<String> command;
     private final RunningProcess process;
@@ -204,11 +208,8 @@ public final class SketermProcess implements AutoCloseable {
 
         this.closed = true;
 
-        try {
-            this.stdin.close();
-        } catch (IOException ignored) {
-            // The child may already be gone; nothing to salvage.
-        }
+        // Never waited for: a write the child does not read holds the pipe until the stop below ends it.
+        END_OF_FILE.fireAndForget(() -> Closeables.closeQuietly(this.stdin));
 
         if (this.process.isAlive()) {
             this.outcomeWithin(timeoutMs);

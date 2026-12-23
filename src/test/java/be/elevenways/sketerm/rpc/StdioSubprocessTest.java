@@ -1,5 +1,6 @@
 package be.elevenways.sketerm.rpc;
 
+import be.elevenways.protoblast.common.thread.JobRunner;
 import be.elevenways.protoblast.common.time.Now;
 import be.elevenways.sketerm.json.Json;
 import be.elevenways.sketerm.process.SketermProcess;
@@ -10,10 +11,13 @@ import org.junit.jupiter.api.condition.OS;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -75,6 +79,36 @@ class StdioSubprocessTest {
 
         assertFalse(process.isAlive(), "the child was force-killed");
         assertTrue(elapsed < 5_000, "close did not hang, it took " + elapsed + "ms");
+    }
+
+    @Test
+    @DisplayName("A child that reads nothing holds up neither a deadline nor a close")
+    void aChildThatReadsNothingHoldsUpNobody() throws Exception {
+
+        SketermProcess process = SketermProcess.start(List.of("sleep", "300"), null, null);
+        JobRunner callers = JobRunner.create("sketerm-test");
+
+        try (JsonRpcConnection connection = new JsonRpcConnection(new StdioTransport(process))) {
+
+            // 1. A message larger than the pipe is never written to its end; its call gives up at its deadline
+            assertThrows(CallTimeoutException.class, () -> connection.call("ping",
+                    Map.of("text", "x".repeat(200_000)), 200), "step 1: the deadline holds");
+
+            // 2. So does the call that waits behind it
+            assertThrows(CallTimeoutException.class,
+                    () -> connection.call("ping", null, 200), "step 2: and that of the next call");
+
+            // 3. Closing ends the child and fails the call that still waits
+            CompletableFuture<Map<String, Object>> waiting =
+                    callers.callAsync(() -> connection.call("ping", null, 60_000));
+            process.close(200);
+            ExecutionException failure = assertThrows(ExecutionException.class,
+                    () -> waiting.get(10, TimeUnit.SECONDS), "step 3: the waiting call is released");
+            assertInstanceOf(TransportException.class, failure.getCause(), "step 3: as a failed connection");
+            assertFalse(process.isAlive(), "step 3: the child is reaped");
+        } finally {
+            callers.shutdownNow();
+        }
     }
 
     @Test

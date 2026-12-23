@@ -3,6 +3,8 @@ package be.elevenways.sketerm.rpc;
 import be.elevenways.sketerm.json.Json;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -137,9 +139,10 @@ class JsonRpcConnectionTest {
         }
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"not-json", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"not a map\"}"})
     @DisplayName("A malformed protocol frame poisons the connection and drains its call")
-    void malformedFrameIsTerminal() throws Exception {
+    void malformedFrameIsTerminal(String frame) throws Exception {
 
         FakeTransport transport = new FakeTransport(request -> null);
 
@@ -151,7 +154,7 @@ class JsonRpcConnectionTest {
 
             transport.awaitFirstSent(Duration.ofSeconds(5));
 
-            transport.push("not-json");
+            transport.push(frame);
             caller.join(5_000);
 
             assertNotNull(failure.get(), "the pending call fails instead of timing out");
