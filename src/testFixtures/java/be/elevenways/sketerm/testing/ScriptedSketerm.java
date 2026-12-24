@@ -66,6 +66,7 @@ public final class ScriptedSketerm implements AutoCloseable {
     private final Map<String, Map.Entry<String, Integer>> landings = new LinkedHashMap<>();
     private final Set<String> downloads = new LinkedHashSet<>();
     private final Map<String, String> refusedRedirects = new LinkedHashMap<>();
+    private final Map<String, String> refusedAhead = new LinkedHashMap<>();
     /** How long each tool's answers take to arrive, by tool name. */
     private final Map<String, Duration> delays = new LinkedHashMap<>();
     private final List<FakeTransport> transports = new CopyOnWriteArrayList<>();
@@ -286,6 +287,16 @@ public final class ScriptedSketerm implements AutoCloseable {
     }
 
     /**
+     * Script that the page of a url has the browser fetch a page of another host ahead (a speculation rule), which
+     * the page's own policy refuses: the view shows the page, settled, while the navigation fact says blocked, naming
+     * the page fetched ahead and no redirect (as Sketerm before 0.2.6 answers; a newer one reports the page itself).
+     */
+    public synchronized ScriptedSketerm refusingAhead(String requested, String target) {
+        this.refusedAhead.put(requested, target);
+        return this;
+    }
+
+    /**
      * Script a tool's answers (or a method's, such as "initialize") to arrive only after the delay, on another
      * thread: calls on several pages then overlap as against a real server that serves them in parallel, and a slow
      * start can be scripted.
@@ -423,7 +434,10 @@ public final class ScriptedSketerm implements AutoCloseable {
             answer.put("snapshot", "doc 1 rev 1 url " + url + "\n[1] document \"\" {0 children}\n");
         }
         answer.put("settled", refused == null);
-        Map<String, Object> navigation = refused != null ? refusedRedirect(asked, refused)
+        String ahead = this.refusedAhead.get(asked);
+        Map<String, Object> navigation = refused != null
+                ? refusal(asked, refused, List.of(map("url", asked, "status", 302)), "redirect_host")
+                : ahead != null ? refusal(asked, ahead, List.of(), "top_host")
                 : loaded(asked, url, landing == null ? 200 : landing.getValue());
         if (this.downloads.contains(asked)) {
             navigation.put("outcome", "download");
@@ -487,10 +501,10 @@ public final class ScriptedSketerm implements AutoCloseable {
                 "content_type", "text/html", "error", null, "detail", true);
     }
 
-    private static Map<String, Object> refusedRedirect(String requested, String target) {
+    private static Map<String, Object> refusal(String requested, String target, List<Object> redirects,
+                                               String reason) {
         return map("outcome", "blocked", "url", target, "requested_url", requested, "status", null, "redirects",
-                List.of(map("url", requested, "status", 302)), "content_type", null, "error", null,
-                "blocked_reason", "redirect_host", "detail", true);
+                redirects, "content_type", null, "error", null, "blocked_reason", reason, "detail", true);
     }
 
     /**
