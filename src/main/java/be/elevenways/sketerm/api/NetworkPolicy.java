@@ -57,6 +57,9 @@ public record NetworkPolicy(List<String> allowHosts,
                             Boolean untrusted,
                             Boolean publicSubresources) {
 
+    /** A list that means any host: the server takes the star alone, never beside an entry. */
+    private static final List<String> ANY_HOST = List.of(PolicyHosts.ANY);
+
     /** Backward-compatible constructor for ordinary policies. */
     public NetworkPolicy(List<String> allowHosts, List<String> allowSubresourceHosts,
                          Set<ResourceType> blockTypes, Boolean blockAds, Set<UrlScheme> allowSchemes,
@@ -80,6 +83,16 @@ public record NetworkPolicy(List<String> allowHosts,
         return Boolean.TRUE.equals(this.untrusted);
     }
 
+    /** @return whether the page itself, and everything it loads, may come from any host */
+    public boolean allowsAnyHost() {
+        return ANY_HOST.equals(this.allowHosts);
+    }
+
+    /** @return whether what a page loads may come from any host, wherever the page itself may be */
+    public boolean allowsAnySubresourceHost() {
+        return this.allowsAnyHost() || ANY_HOST.equals(this.allowSubresourceHosts);
+    }
+
     public NetworkPolicy {
         allowHosts = hosts(allowHosts, "allow_hosts");
         allowSubresourceHosts = hosts(allowSubresourceHosts, "allow_subresource_hosts");
@@ -99,6 +112,10 @@ public record NetworkPolicy(List<String> allowHosts,
                 .anyMatch(scheme -> scheme != UrlScheme.HTTP && scheme != UrlScheme.HTTPS)) {
             throw new InvalidArgsException("Untrusted policy allows HTTP/HTTPS only",
                     "web_open", false, null);
+        }
+
+        if (Boolean.TRUE.equals(untrusted) && (ANY_HOST.equals(allowHosts) || ANY_HOST.equals(allowSubresourceHosts))) {
+            throw new InvalidArgsException("Untrusted policy names its hosts, never any host", "web_open", false, null);
         }
 
         if (Boolean.TRUE.equals(publicSubresources)
@@ -207,9 +224,21 @@ public record NetworkPolicy(List<String> allowHosts,
             return null;
         }
 
-        Builder builder = builder()
-                .allowHosts(strings(policy, "allow_hosts"))
-                .allowSubresourceHosts(strings(policy, "allow_subresource_hosts"));
+        Builder builder = builder();
+        List<String> hosts = strings(policy, "allow_hosts");
+        List<String> subresourceHosts = strings(policy, "allow_subresource_hosts");
+
+        if (ANY_HOST.equals(hosts)) {
+            builder.allowAnyHost();
+        } else {
+            builder.allowHosts(hosts);
+        }
+
+        if (ANY_HOST.equals(subresourceHosts)) {
+            builder.allowAnySubresourceHost();
+        } else {
+            builder.allowSubresourceHosts(subresourceHosts);
+        }
 
         for (String type : strings(policy, "block_types")) {
             builder.blockType(ResourceType.require(type));
@@ -330,6 +359,18 @@ public record NetworkPolicy(List<String> allowHosts,
         }
 
         /**
+         * Let the page be on any host and lead anywhere, its files included; preflight with
+         * {@link Browser#supportsAnyHost()}. A host written as a private address stays refused, but what a NAME leads
+         * to is looked at by nobody here: give it a {@code proxy:} route whose proxy judges every address, or
+         * {@link #publicSubresources()}. It stands alone: no host is named beside it.
+         */
+        public Builder allowAnyHost() {
+            this.allowHosts.clear();
+            this.allowHosts.add(PolicyHosts.ANY);
+            return this;
+        }
+
+        /**
          * Hosts subresources may additionally use; the top-level document is not widened by them.
          */
         public Builder allowSubresourceHosts(String... hosts) {
@@ -338,6 +379,13 @@ public record NetworkPolicy(List<String> allowHosts,
 
         public Builder allowSubresourceHosts(Collection<String> hosts) {
             add(this.allowSubresourceHosts, hosts);
+            return this;
+        }
+
+        /** Let the page's files come from any host, the page itself following {@code allowHosts}; as {@link #allowAnyHost()}. */
+        public Builder allowAnySubresourceHost() {
+            this.allowSubresourceHosts.clear();
+            this.allowSubresourceHosts.add(PolicyHosts.ANY);
             return this;
         }
 
@@ -438,6 +486,10 @@ public record NetworkPolicy(List<String> allowHosts,
             throw new InvalidArgsException("policy." + key + " lists " + hosts.size() + " hosts;"
                     + " the cap is " + PolicyHosts.MAX_HOSTS + " (never silently truncated)",
                     "web_open", false, null);
+        }
+
+        if (ANY_HOST.equals(hosts)) {
+            return ANY_HOST;
         }
 
         List<String> folded = new ArrayList<>(hosts.size());

@@ -424,6 +424,10 @@ The rules the wire contract insists on, mirrored here:
 the address behind every name checked when it is connected to. It needs an ephemeral identity and goes with
 neither `untrusted()` nor private addresses; `browser.supportsPublicSubresources()` is the preflight.
 
+`allowAnyHost()` lets the page itself be anywhere and lead anywhere, `allowAnySubresourceHost()` only its files
+(`browser.supportsAnyHost()`, Sketerm 0.2.8). Nobody then looks at what a NAME leads to, so open such a page
+on a `proxy:` route whose proxy judges every address, or add `publicSubresources()`.
+
 The vocabularies mirror the schema enums: `ResourceType`, `UrlScheme`, `PolicySource` and
 `DenialReason`. `exhausted_reason` is derived from members whose `latches()` is true, including
 `POLICY_REFUSED`; unknown reasons fail closed even when their refusal count is zero.

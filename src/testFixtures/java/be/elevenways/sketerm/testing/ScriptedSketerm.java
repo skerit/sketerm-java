@@ -141,6 +141,7 @@ public final class ScriptedSketerm implements AutoCloseable {
 
         server.on("capabilities", arguments -> map("web", true, "web_backend", "headless", "web_profiles", true,
                 "web_capture", true, "web_downloads", true, "web_untrusted", true, "web_policy_ack", true,
+                "web_policy_any_host", true,
                 "web_input", true, "web_input_click_replay", true, "web_iframes", true, "web_cookies", true,
                 "web_frames", true, "web_stream", server.streamsEnabled,
                 "web_max_fps", true, "web_hide_scrollbars", server.hideScrollbars, "web_default_max_fps", 60,
@@ -154,6 +155,7 @@ public final class ScriptedSketerm implements AutoCloseable {
         server.on("web_tabs", arguments -> server.tabs());
         server.on("web_close", server::close);
         server.on("web_policy", server::policy);
+        server.on("web_network", arguments -> server.viewFacts(arguments, map("requests", List.of(), "next_seq", 0L)));
         server.on("web_screenshot", arguments -> server.viewFacts(arguments, map("width", 1, "height", 1,
                 "bytes", PIXEL_PNG.length, "repainted", true, "__image", imageBlock(Base64.getEncoder().encodeToString(PIXEL_PNG)))));
         server.on("web_wait", arguments -> server.viewFacts(arguments, map("waited_for", arguments.get("for"))));

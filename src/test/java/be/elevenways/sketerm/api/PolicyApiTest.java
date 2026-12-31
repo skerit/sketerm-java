@@ -163,6 +163,21 @@ class PolicyApiTest {
         assertThrows(ProtocolMismatchException.class,
                 () -> NetworkPolicy.decode(Map.of("policy", map("public_subresources", "yes"))),
                 "step 7: an echo of another type is no answer");
+
+        // 8. Any host: a word of its own, alone in its list, never an entry among others and never untrusted
+        NetworkPolicy anywhere = NetworkPolicy.builder().allowHosts("example.test").allowAnyHost().build();
+        assertEquals(List.of("*"), anywhere.toWire().get("allow_hosts"), "step 8: the star alone went out");
+        assertEquals(anywhere, NetworkPolicy.decode(Map.of("policy", anywhere.toWire())), "step 8: its echo re-types");
+        NetworkPolicy files = NetworkPolicy.builder().allowHosts("example.test").allowAnySubresourceHost().build();
+        assertEquals(List.of("*"), files.toWire().get("allow_subresource_hosts"), "step 8: for the files alone");
+        assertEquals(files, NetworkPolicy.decode(Map.of("policy", files.toWire())), "step 8: and back");
+        assertEquals(List.of(true, true, false, true), List.of(anywhere.allowsAnyHost(),
+                anywhere.allowsAnySubresourceHost(), files.allowsAnyHost(), files.allowsAnySubresourceHost()),
+                "step 8: who may be anywhere");
+        assertThrows(InvalidArgsException.class,
+                () -> NetworkPolicy.builder().allowAnyHost().allowHosts("example.test").build(), "step 8: nothing beside it");
+        assertThrows(InvalidArgsException.class,
+                () -> NetworkPolicy.builder().allowAnyHost().untrusted().build(), "step 8: not untrusted");
     }
 
     @Test

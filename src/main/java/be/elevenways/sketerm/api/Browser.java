@@ -460,6 +460,16 @@ public final class Browser {
         return this.capability("web_public_subresources");
     }
 
+    /**
+     * Preflight: whether a policy may let a page, or its files, come from any host
+     * ({@link NetworkPolicy.Builder#allowAnyHost()}). A helper too old for it refuses the open, and loads nothing.
+     *
+     * @return the capabilities report's web_policy_any_host flag, false when the server names none
+     */
+    public boolean supportsAnyHost() {
+        return this.capability("web_policy_any_host");
+    }
+
     /** Preflight: whether {@link Page#iframes()} can say where frames stand (headless only). */
     public boolean supportsIframes() {
         return this.capability("web_iframes");

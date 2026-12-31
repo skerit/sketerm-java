@@ -11,8 +11,8 @@ import java.util.Locale;
  *
  * It is checked client-side for the same reason {@link ProfileNames} is: the server refuses
  * fail-closed, so a doomed policy would open nothing, and finding that out before the call keeps
- * the refusal local. A {@code *} is refused rather than read as allow-all - write no policy at all
- * instead of one that allows everything.
+ * the refusal local. A {@code *} is refused as an entry: a policy that lets a page be anywhere says so by name
+ * ({@link NetworkPolicy.Builder#allowAnyHost()}), never by a host that slipped through from a caller's list.
  */
 public final class PolicyHosts {
 
@@ -21,6 +21,9 @@ public final class PolicyHosts {
 
     /** The DNS name limit the server checks against. */
     public static final int MAX_LENGTH = 253;
+
+    /** What a policy's list holds, alone, when it means any host ({@link NetworkPolicy.Builder#allowAnyHost()}). */
+    static final String ANY = "*";
 
     private PolicyHosts() {
     }
