@@ -14,6 +14,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * One web view, addressed by its handle: every call sends 'pane' explicitly rather than leaning on
@@ -841,10 +842,28 @@ public final class Page {
      * @throws InvalidArgsException for an empty batch or one over {@link #MAX_INPUT_EVENTS}, before the call
      */
     public InputResult input(List<InputEvent> events) {
+        return this.input(events, null, null);
+    }
+
+    /**
+     * @param motion how the batch's {@link InputEvent.Click} events move; null for the server's default
+     *               ({@link SketermOptions.Builder#motionDefault}). Raw pointer edges are never replayed, so a
+     *               replay of a batch without a click is refused
+     * @param timeout how long a replayed click may take, null for the server's own
+     * @throws InvalidArgsException for an empty batch or one over {@link #MAX_INPUT_EVENTS}, before the call
+     * @throws UnavailableException when a replay was asked for that cannot happen, or this Sketerm takes no
+     *         {@link InputEvent.Click} ({@link Browser#supportsClicks()}); nothing was sent then
+     */
+    public InputResult input(List<InputEvent> events, Motion motion, Duration timeout) {
 
         if (events == null || events.isEmpty() || events.size() > MAX_INPUT_EVENTS) {
             throw new InvalidArgsException("web_input takes 1 to " + MAX_INPUT_EVENTS + " events, got "
                     + (events == null ? 0 : events.size()), "web_input", false, null);
+        }
+
+        if (motion != null || events.stream().anyMatch(InputEvent.Click.class::isInstance)) {
+            Browser.require(Browser.takesClicks(this.calls), "web_input_click_replay", "web_input",
+                    "nothing was sent");
         }
 
         List<Object> wire = new ArrayList<>(events.size());
@@ -855,6 +874,8 @@ public final class Page {
 
         Map<String, Object> arguments = this.args();
         arguments.put("events", wire);
+        ToolCalls.put(arguments, "motion", motion == null ? null : motion.wire());
+        ToolCalls.putTimeout(arguments, timeout);
 
         Map<String, Object> structured = this.calls.structured("web_input", arguments);
         this.absorb(structured);
@@ -867,6 +888,79 @@ public final class Page {
      */
     public InputResult input(InputEvent... events) {
         return this.input(List.of(events));
+    }
+
+    /**
+     * Where the page's frames stand, asked of the browser engine and not of the page: no script runs in it, so the
+     * page cannot tell, and a frame in a closed shadow root or of another site is there too. What stands inside a
+     * frame of another site is not listed. Preflight with {@link Browser#supportsIframes()}.
+     *
+     * A frame of another site takes input only once it has been DRAWN, up to half a second after the page's load; a
+     * click before that is lost. {@link #screenshot()} waits for a fresh frame, so take one first.
+     *
+     * @throws UnavailableException when this Sketerm cannot say
+     */
+    public List<Iframe> iframes() {
+
+        return this.engineFacts("web_iframes", this.args(), "frames", Iframe::decode);
+    }
+
+    /**
+     * The cookies this page's profile holds for its own address, HttpOnly and partitioned ones included, WITHOUT
+     * their values. Preflight with {@link Browser#supportsCookies()}.
+     *
+     * @throws UnavailableException when this Sketerm cannot list them
+     */
+    public List<Cookie> cookies() {
+        return this.cookies(null, false);
+    }
+
+    /**
+     * @param url the http or https address the cookies are for; nothing is requested from it
+     * @return its cookies without their values. Of the partitioned ones those of the site this page shows
+     */
+    public List<Cookie> cookies(String url) {
+        return this.cookies(url, false);
+    }
+
+    /**
+     * {@link #cookies(String)} with every value. They are SECRETS: whoever has one is signed in. Neither Sketerm's
+     * trace nor {@link Cookie#toString()} shows them; keep them out of files, logs and answers yourself.
+     */
+    public List<Cookie> cookiesWithValues(String url) {
+        return this.cookies(url, true);
+    }
+
+    private List<Cookie> cookies(String url, boolean values) {
+
+        Map<String, Object> arguments = this.args();
+        ToolCalls.put(arguments, "url", url);
+        ToolCalls.put(arguments, "values", values ? Boolean.TRUE : null);
+
+        return this.engineFacts("web_cookies", arguments, "cookies", Cookie::decode);
+    }
+
+    /**
+     * What a tool that asks the browser engine lists, for a tool whose capabilities fact carries its own name.
+     *
+     * @throws UnavailableException when this Sketerm does not have the tool; it was not called then
+     * @throws ProtocolMismatchException when the answer holds no list: that is not an empty one
+     */
+    private <T> List<T> engineFacts(String tool, Map<String, Object> arguments, String key,
+                                    Function<Map<String, Object>, T> decode) {
+
+        Browser.require(Browser.capability(this.calls, tool), tool, tool, "nothing was asked");
+
+        Map<String, Object> structured = this.calls.structured(tool, arguments);
+        this.absorb(structured);
+
+        List<Object> listed = Json.optList(structured, key);
+
+        if (listed == null) {
+            throw new ProtocolMismatchException(tool + " answered without '" + key + "'");
+        }
+
+        return listed.stream().map(element -> decode.apply(Json.asMap(element, "a " + tool + " entry"))).toList();
     }
 
     /**
@@ -884,9 +978,9 @@ public final class Page {
         if (listener == null) throw new IllegalArgumentException("A stream needs a listener");
         if (this.closed) throw new PageClosedException(this.handle, "stream()");
         OpenOptions.requireMaxFps(maxFps, "web_stream");
-        if (maxFps != null && !Browser.capability(this.calls, "web_max_fps")) {
-            throw new UnavailableException("Sketerm does not advertise web_max_fps; no stream was opened",
-                    "web_stream", false, null);
+        if (maxFps != null) {
+            Browser.require(Browser.capability(this.calls, "web_max_fps"), "web_max_fps", "web_stream",
+                    "no stream was opened");
         }
         Map<String, Object> arguments = this.args();
         ToolCalls.put(arguments, "max_fps", maxFps);

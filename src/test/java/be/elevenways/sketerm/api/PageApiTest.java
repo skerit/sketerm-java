@@ -2,11 +2,13 @@ package be.elevenways.sketerm.api;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -164,6 +166,66 @@ class PageApiTest {
                         "step 12: " + call.tool() + " addressed the view by handle");
             }
         }
+    }
+
+    @Test
+    @DisplayName("Frames and cookies are the engine's word; a cookie's value comes only when asked and never shows")
+    void engineFacts() {
+
+        FakeSketermServer server = new FakeSketermServer();
+        server.on("web_open", facts(map("view", 7, "settled", true, "document", 1, "revision", 1, "snapshot", TREE)));
+        Page page = server.browser().openPage("https://example.test/");
+
+        // 0. An older Sketerm is never asked: each call says what is missing, and a click is not sent half understood
+        server.on("capabilities", facts(map("web_input", true)));
+        for (Executable call : List.<Executable>of(page::iframes, page::cookies,
+                () -> page.cookiesWithValues("https://example.test/a"), () -> page.input(InputEvent.clickAt(5, 6)),
+                () -> page.input(List.of(InputEvent.move(5, 6)), Motion.REPLAY, null))) {
+            UnavailableException missing = assertThrows(UnavailableException.class, call, "step 0: refused");
+            assertTrue(missing.getMessage().contains("does not advertise " + (missing.getToolName().equals("web_input")
+                    ? "web_input_click_replay" : missing.getToolName())), "step 0: by name: " + missing.getMessage());
+        }
+        assertEquals(List.of("web_open"), server.calls().stream().map(FakeSketermServer.Call::tool)
+                .filter(tool -> !tool.equals("capabilities")).toList(), "step 0: nothing went out");
+        server.on("capabilities", facts(map("web_iframes", true, "web_cookies", true)));
+
+        // 1. A frame that is drawn has a box, one that is not has none
+        server.on("web_iframes", facts(map("frames", List.of(
+                map("src", "https://box.test/a", "name", "", "title", "Check", "x", 192, "y", 304, "width", 300,
+                        "height", 65),
+                map("src", "", "name", "hidden", "title", "", "x", null, "y", null, "width", null, "height", null)))));
+        List<Iframe> frames = page.iframes();
+        assertEquals(new Iframe("https://box.test/a", "", "Check", new Iframe.Box(192, 304, 300, 65)), frames.get(0),
+                "step 1: the frame and its place");
+        assertNull(frames.get(1).box(), "step 1: not drawn, so nowhere");
+        server.on("web_iframes", facts(map()));
+        assertThrows(ProtocolMismatchException.class, page::iframes, "step 1: no list is not an empty one");
+
+        // 2. Without values, for the page's own address
+        Map<String, Object> cookie = map("name", "clear", "value", null, "value_length", 6, "domain", ".example.test",
+                "path", "/", "expires", 1830211200, "http_only", true, "secure", true, "same_site", "None",
+                "priority", "Medium", "partition_site", "https://example.test", "partition_cross_site", false);
+        server.on("web_cookies", facts(map("cookies", List.of(cookie))));
+        Cookie bare = page.cookies().get(0);
+        assertNull(bare.value(), "step 2: no value was handed over");
+        assertEquals(6, bare.valueLength(), "step 2: only its length");
+        assertTrue(bare.partitioned() && bare.httpOnly() && bare.secure(), "step 2: every mark is there");
+        assertEquals(Instant.ofEpochSecond(1830211200), bare.expires(), "step 2: and its end");
+        assertEquals(Map.of("pane", 7), server.lastArguments("web_cookies"), "step 2: nothing else was asked for");
+
+        cookie.remove("value_length");
+        assertThrows(ProtocolMismatchException.class, page::cookies, "step 2: an unknown length is not zero");
+        cookie.put("value_length", 6);
+
+        // 3. With values, for another address; the value never shows by itself
+        cookie.put("value", "s3cret");
+        cookie.put("expires", null);
+        Cookie whole = page.cookiesWithValues("https://example.test/a").get(0);
+        assertEquals("s3cret", whole.value(), "step 3: the value");
+        assertNull(whole.expires(), "step 3: it ends with the browser");
+        assertEquals(Map.of("pane", 7, "url", "https://example.test/a", "values", true),
+                server.lastArguments("web_cookies"), "step 3: asked for by name");
+        assertFalse(whole.toString().contains("s3cret"), "step 3: a log line would not hold it: " + whole);
     }
 
     @Test

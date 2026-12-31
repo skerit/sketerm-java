@@ -47,19 +47,16 @@ public final class Browser {
      * @throws UnavailableException when the server returned a handle that is no longer an open view
      */
     public Page openPage(String url, OpenOptions options) {
-        if (options != null && options.maxFps() != null && !this.supportsMaxFps()) {
-            throw new UnavailableException("Sketerm does not advertise web_max_fps; nothing was opened",
-                    "web_open", false, null);
+        if (options != null && options.maxFps() != null) {
+            require(this.supportsMaxFps(), "web_max_fps", "web_open", "nothing was opened");
         }
-        if (options != null && options.hideScrollbars() && !this.supportsHiddenScrollbars()) {
-            throw new UnavailableException("Sketerm does not advertise web_hide_scrollbars; nothing was opened",
-                    "web_open", false, null);
+        if (options != null && options.hideScrollbars()) {
+            require(this.supportsHiddenScrollbars(), "web_hide_scrollbars", "web_open", "nothing was opened");
         }
 
         boolean untrusted = options != null && options.policy() != null && options.policy().requiresUntrusted();
-        if (untrusted && !this.supportsUntrusted()) {
-            throw new UnavailableException("Sketerm does not advertise web_untrusted; nothing was opened",
-                    "web_open", false, null);
+        if (untrusted) {
+            require(this.supportsUntrusted(), "web_untrusted", "web_open", "nothing was opened");
         }
         Map<String, Object> arguments = ToolCalls.args();
         ToolCalls.put(arguments, "url", url);
@@ -463,6 +460,34 @@ public final class Browser {
         return this.capability("web_public_subresources");
     }
 
+    /** Preflight: whether {@link Page#iframes()} can say where frames stand (headless only). */
+    public boolean supportsIframes() {
+        return this.capability("web_iframes");
+    }
+
+    /** Preflight: whether {@link Page#cookies()} can list a page's cookies (headless only). */
+    public boolean supportsCookies() {
+        return this.capability("web_cookies");
+    }
+
+    /** Preflight: whether {@link Page#input} takes an {@link InputEvent.Click}, with or without recorded motion. */
+    public boolean supportsClicks() {
+        return takesClicks(this.calls);
+    }
+
+    /** A server that takes one says of its helper whether it can replay it, which may be false or not known yet. */
+    static boolean takesClicks(ToolCalls calls) {
+        return calls.structured("capabilities", ToolCalls.args()).containsKey("web_input_click_replay");
+    }
+
+    /**
+     * Preflight: whether an {@link InputEvent.Click} can replay recorded motion: {@link #supportsMotionReplay()} and a
+     * helper that reaches a place that is no node.
+     */
+    public boolean supportsReplayedClicks() {
+        return this.capability("web_input_click_replay") && this.supportsMotionReplay();
+    }
+
     /**
      * Preflight: whether {@link Motion#REPLAY} can work: a motion pack is loaded, its setup is not broken and the
      * helper, once it runs, replays.
@@ -512,6 +537,21 @@ public final class Browser {
             throw new ProtocolMismatchException("capabilities." + fact + " must be an object or null");
         }
         return Boolean.TRUE.equals(facts.get("available"));
+    }
+
+    /**
+     * The one refusal of a call this Sketerm or its helper is too old for, made before the call goes out: an older
+     * server answers an unknown tool or argument with an error that does not say so, or ignores it.
+     *
+     * @param fact the capabilities fact that would have said it can
+     * @param consequence what did not happen
+     * @throws UnavailableException when not supported
+     */
+    static void require(boolean supported, String fact, String tool, String consequence) {
+        if (!supported) {
+            throw new UnavailableException("Sketerm does not advertise " + fact + "; " + consequence, tool, false,
+                    null);
+        }
     }
 
     private boolean capability(String fact) {

@@ -5,6 +5,7 @@ import be.elevenways.sketerm.api.FrameFormat;
 import be.elevenways.sketerm.api.InputEvent;
 import be.elevenways.sketerm.api.InputModifier;
 import be.elevenways.sketerm.api.InputResult;
+import be.elevenways.sketerm.api.Motion;
 import be.elevenways.sketerm.api.InvalidArgsException;
 import be.elevenways.sketerm.api.MouseButton;
 import be.elevenways.sketerm.api.NetworkPolicy;
@@ -202,6 +203,18 @@ class ScriptedSketermTest {
                     "clicks", 1, "modifiers", List.of("shift")), wire.get(1), "step 3: a pointer edge on the wire");
             assertEquals(Map.of("type", "key", "action", "press", "key", "a", "modifiers", List.of("ctrl")),
                     wire.get(5), "step 3: a chorded press");
+
+            // 3b. A whole click is one event, on a box or a point, and replays recorded motion when asked
+            InputResult clicked = page.input(List.of(InputEvent.clickIn(201, 325, 24, 20), InputEvent.clickAt(5, 6)),
+                    Motion.REPLAY, Duration.ofSeconds(9));
+            assertEquals(new InputResult(2, 0, 0, 0, 0, 2, Duration.ofMillis(ScriptedSketerm.REPLAY_MS)), clicked,
+                    "step 3b: two clicks, replayed");
+            Map<String, Object> asked = server.lastArguments("web_input");
+            assertEquals("replay", asked.get("motion"), "step 3b: the mode went out");
+            assertEquals(List.of(Map.of("type", "click", "x", 201, "y", 325, "width", 24, "height", 20),
+                    Map.of("type", "click", "x", 5, "y", 6, "width", 1, "height", 1)), asked.get("events"),
+                    "step 3b: a point is a box of one pixel");
+            assertThrows(IllegalArgumentException.class, () -> InputEvent.clickIn(1, 1, 0, 4), "step 3b: an empty box");
 
             // 4. The input repainted the view, so the next frame is newer; PNG when asked
             Frame after = page.frame(first.serial(), FrameFormat.PNG, null, 640, Duration.ofMillis(200));

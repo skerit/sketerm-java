@@ -46,6 +46,9 @@ import org.checkerframework.checker.nullness.qual.NonNull;
  */
 public final class ScriptedSketerm implements AutoCloseable {
 
+    /** How long the {@link #browser()} preset says every replayed click took. */
+    public static final long REPLAY_MS = 612;
+
     /** The 1x1 PNG the {@link #browser()} preset answers every web_screenshot with. */
     public static final byte[] PIXEL_PNG = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
@@ -138,7 +141,8 @@ public final class ScriptedSketerm implements AutoCloseable {
 
         server.on("capabilities", arguments -> map("web", true, "web_backend", "headless", "web_profiles", true,
                 "web_capture", true, "web_downloads", true, "web_untrusted", true, "web_policy_ack", true,
-                "web_input", true, "web_frames", true, "web_stream", server.streamsEnabled,
+                "web_input", true, "web_input_click_replay", true, "web_iframes", true, "web_cookies", true,
+                "web_frames", true, "web_stream", server.streamsEnabled,
                 "web_max_fps", true, "web_hide_scrollbars", server.hideScrollbars, "web_default_max_fps", 60,
                 "web_print_pdf", true, "web_screenshot_repaint", true,
                 "web_print_pdf_css_page", true, "web_network_cursor_exact", true, "web_log_url_max", 8192,
@@ -154,6 +158,8 @@ public final class ScriptedSketerm implements AutoCloseable {
                 "bytes", PIXEL_PNG.length, "repainted", true, "__image", imageBlock(Base64.getEncoder().encodeToString(PIXEL_PNG)))));
         server.on("web_wait", arguments -> server.viewFacts(arguments, map("waited_for", arguments.get("for"))));
         server.on("web_input", server::input);
+        server.on("web_iframes", arguments -> server.viewFacts(arguments, map("frames", List.of())));
+        server.on("web_cookies", arguments -> server.viewFacts(arguments, map("cookies", List.of())));
         server.on("web_frame", server::frame);
         server.on("web_print_pdf", server::print);
         server.on("web_route_exit", server::routeExit);
@@ -524,7 +530,7 @@ public final class ScriptedSketerm implements AutoCloseable {
             return errorPayload("invalid_args", "web_input needs 'events'");
         }
 
-        long[] counts = new long[4];
+        long[] counts = new long[5];
 
         for (Object element : events) {
             Map<String, Object> event = Json.asMap(element, "a web_input event");
@@ -534,6 +540,7 @@ public final class ScriptedSketerm implements AutoCloseable {
                 case "wheel" -> counts[1]++;
                 case "key" -> counts[2] += "press".equals(event.getOrDefault("action", "press")) ? 2 : 1;
                 case "text" -> counts[3]++;
+                case "click" -> counts[4]++;
                 default -> {
                     return errorPayload("invalid_args", "unknown event type " + type);
                 }
@@ -544,8 +551,13 @@ public final class ScriptedSketerm implements AutoCloseable {
         // A frame long-poll waiting on this view sees the new paint at once.
         this.notifyAll();
 
-        return this.viewFacts(arguments, map("sent", counts[0] + counts[1] + counts[2] + counts[3],
-                "pointer", counts[0], "wheel", counts[1], "key", counts[2], "text", counts[3]));
+        Map<String, Object> facts = map("sent", counts[0] + counts[1] + counts[2] + counts[3] + counts[4],
+                "pointer", counts[0], "wheel", counts[1], "key", counts[2], "text", counts[3], "click", counts[4]);
+        if ("replay".equals(arguments.get("motion"))) {
+            facts.put("motion", "replayed");
+            facts.put("motion_ms", REPLAY_MS);
+        }
+        return this.viewFacts(arguments, facts);
     }
 
     /**

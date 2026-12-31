@@ -147,6 +147,12 @@ class PageStreamTest {
             assertMessage(socket, 18, bytes(12).put((byte) 1).putInt(0).putShort((short) 5)
                     .put("Enter".getBytes(StandardCharsets.UTF_8)).array());
             assertMessage(socket, 19, new byte[]{'h', 'i'});
+            // A whole click has no message of its own: it goes out as a move, a press and a release at its middle.
+            stream.input(InputEvent.clickIn(10, 20, 8, 4));
+            for (byte edge = 0; edge < 3; edge++) {
+                assertMessage(socket, 16, bytes(15).put(edge).putInt(14).putInt(22).put((byte) 0).put((byte) 1)
+                        .putInt(0).array());
+            }
             stream.key(KeyAction.PRESS, KeyCode.KEY_A, InputModifier.CTRL);
             assertMessage(socket, 18, bytes(8).put((byte) 0).putInt(4).putShort((short) 1).put((byte) 'a').array());
             assertMessage(socket, 18, bytes(8).put((byte) 1).putInt(4).putShort((short) 1).put((byte) 'a').array());

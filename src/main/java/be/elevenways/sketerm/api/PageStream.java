@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 /**
  * Binary stream callbacks run in order on one owned reader, with borrowed buffers valid only inside the callback.
@@ -181,8 +182,12 @@ public final class PageStream implements AutoCloseable {
             if (event instanceof InputEvent.Key key) encoded(key.key(), MAX_KEY_NAME);
             if (event instanceof InputEvent.Text text) encoded(text.text(), MAX_TEXT);
         }
+        // The stream knows edges only, so a whole click goes out as the ones it is made of.
+        List<InputEvent> edges = events.stream()
+                .flatMap(event -> event instanceof InputEvent.Click click ? click.edges().stream() : Stream.of(event))
+                .toList();
         synchronized (this.writeLock) {
-            for (InputEvent event : events) {
+            for (InputEvent event : edges) {
                 this.output.reset().u32(0).u8(0);
                 int tag = switch (event) {
                     case InputEvent.Pointer pointer -> {
@@ -198,6 +203,8 @@ public final class PageStream implements AutoCloseable {
                         }).u8(pointer.clicks()).u32(modifiers(pointer.modifiers()));
                         yield 16;
                     }
+                    case InputEvent.Click click ->
+                            throw new IllegalStateException("A click is sent as its edges: " + click);
                     case InputEvent.Wheel wheel -> {
                         this.output.i32(wheel.x()).i32(wheel.y()).i32(wheel.dx()).i32(wheel.dy())
                                 .u32(modifiers(wheel.modifiers()));

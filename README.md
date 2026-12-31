@@ -140,11 +140,38 @@ Frame next = page.frame(frame.serial(), FrameFormat.JPEG, 70, 960, Duration.ofMi
 if (!next.unchanged()) show(next.bytes());                            // only a newer paint carries pixels
 ```
 
+A click can also be ONE event on a point or anywhere inside a box, which need not be a node of the page, and can
+replay recorded motion (below). A page's own tree leaves out what stands in a frame of another site;
+`page.iframes()` asks the browser engine where the frames are, with no script in the page:
+
+```java
+page.screenshot();                       // a frame of another site takes no click before it has been drawn
+Iframe.Box box = page.iframes().stream().filter(f -> f.src().contains("box.example")).findFirst().orElseThrow().box();
+page.input(List.of(InputEvent.clickIn(box.x() + 10, box.y() + 20, 24, 24)), Motion.REPLAY, null);
+```
+
+`supportsIframes()`, `supportsClicks()` and `supportsReplayedClicks()` are the preflights. A Sketerm without them
+refuses the calls with an `UnavailableException` that names what is missing; nothing is sent then.
+
 Coordinates are viewport (CSS) pixels; a frame reports its own pixel size and the viewport it shows, so a
 viewer scales its surface coordinates by the two. `input` takes at most `Page.MAX_INPUT_EVENTS` events per
 call, in order; a refused event stops the batch and the result says how many were sent. `frame` long-polls:
 it answers as soon as a paint newer than `since` exists, or `unchanged` once the timeout passes. Sketerm
 answers one call at a time, so a long frame poll delays every other call on that session.
+
+#### Cookies
+
+`page.cookies()` lists what the page's profile holds for its address, HttpOnly and partitioned cookies included,
+with every attribute but the value. `page.cookiesWithValues(url)` hands the values over: they are secrets, as good
+as a sign-in. `Cookie.toString()` never shows one and Sketerm keeps the answer out of its trace; the rest is up to
+you. Of the partitioned cookies you get those of the site the page shows. Preflight: `supportsCookies()`.
+
+#### WebGL
+
+`SketermOptions.builder().webgl(WebglPolicy.HARDWARE)` gives pages the host's GPU or no WebGL at all, as an
+ordinary browser on that host does; without a GPU the default is a software renderer, which a site that tells
+browsers apart refuses. A Sketerm that predates `--web-webgl` (0.2.8 and older) does not start with it: an
+`UnavailableException` says so.
 
 #### Recorded motion
 

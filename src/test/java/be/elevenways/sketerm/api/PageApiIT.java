@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -92,6 +93,62 @@ class PageApiIT {
             assertEquals("Press", focused.name(), "step 4: by its accessible name");
             assertTrue(inspection.controls().size() >= 3, "step 4: link, button and textbox are controls");
             assertNotNull(inspection.coverage(), "step 4: the review states its own coverage");
+        }
+    }
+
+    @Test
+    @DisplayName("A frame of another site in a closed shadow root is placed and clicked, and its site's cookies listed")
+    void engineFactsJourney() throws IOException {
+
+        assumeTrue(server != null, SketermBuild.NO_SKETERM);
+
+        HttpServer site = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        int port = site.getAddress().getPort();
+        site.createContext("/box", exchange -> respond(exchange, "text/html", "<body style='margin:0'><script>"
+                + "addEventListener('click',e=>parent.postMessage(e.isTrusted+' '+e.clientX+' '+e.clientY,'*'))</script>"));
+        String html = "<title>open</title><div id=h style='position:absolute;left:120px;top:300px'></div><script>"
+                + "const f=document.createElement('iframe');f.src='http://localhost:" + port + "/box';"
+                + "f.style='width:300px;height:65px;border:0';"
+                + "h.attachShadow({mode:'closed'}).append(f);addEventListener('message',e=>{document.title=e.data});"
+                + "</script>";
+        site.createContext("/", exchange -> {
+            exchange.getResponseHeaders().add("Set-Cookie",
+                    "clear=s3cret; Path=/; HttpOnly; Secure; SameSite=None; Partitioned");
+            respond(exchange, "text/html", html);
+        });
+        site.start();
+
+        try (Sketerm sketerm = Sketerm.launch(options("facts").build())) {
+
+            assumeTrue(sketerm.browser().supportsIframes() && sketerm.browser().supportsCookies()
+                            && sketerm.browser().supportsClicks(),
+                    "sketerm " + sketerm.serverVersion() + " predates web_iframes, web_cookies and whole clicks");
+            Page page = sketerm.browser().openPage("http://127.0.0.1:" + port + "/", OpenOptions.ephemeralIdentity()
+                    .withViewport(800, 600));
+
+            // 1. The engine says where the frame stands
+            Iframe.Box box = null;
+            for (int attempt = 0; attempt < 60 && (box == null || box.width() != 300); attempt++) {
+                List<Iframe> frames = page.iframes();
+                box = frames.isEmpty() ? null : frames.get(0).box();
+            }
+            assertEquals(new Iframe.Box(120, 300, 300, 65), box, "step 1: the frame's place");
+
+            // 2. A click in it reaches the frame as a trusted one, once the frame has been drawn
+            page.waitFor(WaitFor.LOAD);
+            page.screenshot();
+            InputResult sent = page.input(InputEvent.clickIn(box.x() + 10, box.y() + 20, 20, 20));
+            assertEquals(1, sent.click(), "step 2: one click");
+            assertNull(sent.replayTime(), "step 2: no pack, so nothing was replayed");
+            page.waitFor(WaitFor.TITLE, "true 20 30", Duration.ofSeconds(5));
+
+            // 3. The cookie no script reads, whole; its value only on demand
+            assertNull(page.cookies().get(0).value(), "step 3: not asked for");
+            Cookie cookie = page.cookiesWithValues(page.url()).get(0);
+            assertEquals("s3cret", cookie.value(), "step 3: the value");
+            assertTrue(cookie.httpOnly() && cookie.secure() && cookie.partitioned(), "step 3: every mark: " + cookie);
+        } finally {
+            site.stop(0);
         }
     }
 

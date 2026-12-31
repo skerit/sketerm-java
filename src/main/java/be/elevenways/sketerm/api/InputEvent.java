@@ -13,7 +13,8 @@ import java.util.Set;
  * A DOWN edge stays held until its UP: a caller that presses must release, or the page keeps a button or a
  * key down.
  */
-public sealed interface InputEvent permits InputEvent.Pointer, InputEvent.Wheel, InputEvent.Key, InputEvent.Text {
+public sealed interface InputEvent
+        permits InputEvent.Pointer, InputEvent.Click, InputEvent.Wheel, InputEvent.Key, InputEvent.Text {
 
     /** The largest magnitude web_input takes for a coordinate or a wheel delta; Sketerm refuses the batch beyond it. */
     int COORDINATE_LIMIT = 65_535;
@@ -50,6 +51,46 @@ public sealed interface InputEvent permits InputEvent.Pointer, InputEvent.Wheel,
             wire.put("button", this.button.wire());
             wire.put("clicks", this.clicks);
             return wire;
+        }
+    }
+
+    /**
+     * A whole left click somewhere inside a box, with recorded motion when the batch asks for {@link Motion#REPLAY}.
+     * The box need not be a node of the page: {@link Page#iframes()} says where a frame of another site stands.
+     *
+     * @param width from x to the right, at least 1 (one pixel is the point itself)
+     * @param height from y down, at least 1
+     */
+    record Click(int x, int y, int width, int height) implements InputEvent {
+
+        public Click {
+            inRange("x", x);
+            inRange("y", y);
+            inRange("width", width);
+            inRange("height", height);
+            if (width < 1 || height < 1) {
+                throw new IllegalArgumentException("A click's box is at least 1 by 1, got " + width + " by " + height);
+            }
+        }
+
+        @Override
+        public Map<String, Object> toWire() {
+            Map<String, Object> wire = new LinkedHashMap<>();
+            wire.put("type", "click");
+            wire.put("x", this.x);
+            wire.put("y", this.y);
+            wire.put("width", this.width);
+            wire.put("height", this.height);
+            return wire;
+        }
+
+        /**
+         * @return the click as the pointer edges it is made of, at the middle of the box
+         */
+        public List<InputEvent> edges() {
+            int middle = this.x + this.width / 2;
+            int half = this.y + this.height / 2;
+            return List.of(move(middle, half), down(middle, half, MouseButton.LEFT), up(middle, half, MouseButton.LEFT));
         }
     }
 
@@ -135,6 +176,20 @@ public sealed interface InputEvent permits InputEvent.Pointer, InputEvent.Wheel,
      */
     static List<InputEvent> click(int x, int y) {
         return List.of(down(x, y, MouseButton.LEFT), up(x, y, MouseButton.LEFT));
+    }
+
+    /**
+     * @return a click somewhere inside a box, one event that can replay recorded motion
+     */
+    static Click clickIn(int x, int y, int width, int height) {
+        return new Click(x, y, width, height);
+    }
+
+    /**
+     * @return {@link #clickIn} on a point
+     */
+    static Click clickAt(int x, int y) {
+        return new Click(x, y, 1, 1);
     }
 
     static Wheel wheel(int x, int y, int dx, int dy) {

@@ -25,6 +25,8 @@ public final class SketermOptions {
      */
     public static final String STRUCTURED_FLAG = "--structured";
 
+    static final String WEBGL_FLAG = "--web-webgl";
+
     private final String binaryPath;
     private final String toolGroups;
     private final String instanceName;
@@ -35,6 +37,7 @@ public final class SketermOptions {
     private final Duration startTimeout;
     private final String motionPack;
     private final Motion motionDefault;
+    private final WebglPolicy webgl;
 
     private SketermOptions(Builder builder) {
         this.binaryPath = builder.binaryPath;
@@ -48,6 +51,7 @@ public final class SketermOptions {
         this.startTimeout = builder.startTimeout;
         this.motionPack = builder.motionPack;
         this.motionDefault = builder.motionDefault;
+        this.webgl = builder.webgl;
     }
 
     public static Builder builder() {
@@ -121,6 +125,13 @@ public final class SketermOptions {
     }
 
     /**
+     * @return what the headless browser gives pages for WebGL, or null for the server's own configuration
+     */
+    public WebglPolicy webgl() {
+        return this.webgl;
+    }
+
+    /**
      * @return the full argv, the executable first
      */
     public List<String> command() {
@@ -165,6 +176,11 @@ public final class SketermOptions {
             command.add(this.motionDefault.wire());
         }
 
+        if (this.webgl != null) {
+            command.add(WEBGL_FLAG);
+            command.add(this.webgl.wire());
+        }
+
         command.addAll(this.extraArgs);
 
         return List.copyOf(command);
@@ -182,6 +198,7 @@ public final class SketermOptions {
         private Duration startTimeout;
         private String motionPack;
         private Motion motionDefault;
+        private WebglPolicy webgl;
 
         private Builder() {
         }
@@ -267,6 +284,15 @@ public final class SketermOptions {
          */
         public Builder motionDefault(Motion motionDefault) {
             this.motionDefault = motionDefault;
+            return this;
+        }
+
+        /**
+         * @param webgl what pages get for WebGL. A server that predates {@code --web-webgl} refuses to start with it
+         *              ({@link UnavailableException}); its {@code web_webgl} setting says the same
+         */
+        public Builder webgl(WebglPolicy webgl) {
+            this.webgl = webgl;
             return this;
         }
 

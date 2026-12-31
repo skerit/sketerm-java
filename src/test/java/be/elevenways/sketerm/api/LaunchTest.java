@@ -48,9 +48,11 @@ class LaunchTest {
 
         // The motion pack and its default ride the argv, before what a caller adds itself
         SketermOptions moving = SketermOptions.builder().binaryPath("/opt/sketerm").toolGroups(null)
-                .motionPack("hand").motionDefault(Motion.REPLAY).extraArgs("--no-record").build();
+                .motionPack("hand").motionDefault(Motion.REPLAY).webgl(WebglPolicy.HARDWARE)
+                .extraArgs("--no-record").build();
         assertEquals(List.of("/opt/sketerm", "mcp", "--structured", "--web-motion-pack", "hand",
-                "--web-motion-default", "replay", "--no-record"), moving.command(), "a pack and what it is used for");
+                "--web-motion-default", "replay", "--web-webgl", "hardware", "--no-record"), moving.command(),
+                "a pack, what it is used for, and what pages get for WebGL");
     }
 
     @Test
@@ -81,6 +83,12 @@ class LaunchTest {
         Path refusesAll = script(dir, "echo 'sketerm mcp: unknown flag (see --help)' >&2; exit 2\n");
         RuntimeException refused = assertThrows(RuntimeException.class, () -> Sketerm.launch(options(refusesAll)));
         assertTrue(refused.getMessage().contains("unknown flag"), "the refusal is surfaced: " + refused.getMessage());
+
+        // An older server does not say which flag it was; asked for a WebGL policy, the refusal names that one.
+        SketermOptions wanting = SketermOptions.builder().binaryPath(refusesAll.toString()).webgl(WebglPolicy.HARDWARE)
+                .build();
+        UnavailableException old = assertThrows(UnavailableException.class, () -> Sketerm.launch(wanting));
+        assertTrue(old.getMessage().contains("--web-webgl needs one newer"), "what is missing: " + old.getMessage());
 
         Path crashes = script(dir, "echo 'something else broke' >&2; exit 2\n");
         RuntimeException crashed = assertThrows(RuntimeException.class, () -> Sketerm.launch(options(crashes)));

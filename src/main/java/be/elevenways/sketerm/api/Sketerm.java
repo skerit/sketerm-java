@@ -65,6 +65,7 @@ public final class Sketerm implements AutoCloseable {
      *
      * @throws be.elevenways.sketerm.process.SketermProcessException when the binary cannot start
      * @throws be.elevenways.sketerm.mcp.McpException when the handshake fails
+     * @throws UnavailableException when {@link SketermOptions.Builder#webgl} is set and this Sketerm refused a flag
      */
     public static Sketerm launch(SketermOptions options) {
 
@@ -88,11 +89,19 @@ public final class Sketerm implements AutoCloseable {
             return handshake(options, process, connection);
         } catch (RuntimeException e) {
             // A handshake that ran out of time is no unknown-flag refusal, which ends the child at once.
-            boolean refused = flagMayBeUnknown && !(e instanceof CallTimeoutException) && refusedAsUnknownFlag(process);
+            boolean refused = (flagMayBeUnknown || options.webgl() != null) && !(e instanceof CallTimeoutException)
+                    && refusedAsUnknownFlag(process);
             connection.close();
 
-            if (refused) {
+            if (refused && flagMayBeUnknown) {
                 return null;
+            }
+
+            // Sketerm does not say which flag it was
+            if (refused) {
+                throw new UnavailableException("Sketerm does not know every flag it was started with, and "
+                        + SketermOptions.WEBGL_FLAG + " needs one newer than 0.2.8; nothing was started", null, false,
+                        e);
             }
 
             throw e;
