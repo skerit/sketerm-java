@@ -217,7 +217,7 @@ class PageStreamIT {
 
     private static @NonNull SketermOptions options() throws IOException {
         // Short on purpose: the helper's socket path has roughly 107 bytes to live in.
-        Path runtime = Files.createTempDirectory("sj-stream-");
+        Path runtime = Files.createTempDirectory(Path.of("/tmp"), "sj-stream-");
         Path state = Path.of("build", "stream-it-state", Long.toString(ProcessHandle.current().pid()))
                 .toAbsolutePath();
         Files.createDirectories(state);

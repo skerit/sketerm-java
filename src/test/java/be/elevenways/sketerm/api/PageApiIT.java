@@ -38,7 +38,10 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  */
 class PageApiIT {
 
-    /** A private temp directory, kept short: the helper's unix socket path has roughly 107 bytes to live in. */
+    /**
+     * A private temp directory, kept short: the helper's unix socket path has roughly 107 bytes to live in, and the
+     * JVM's own temp directory can take most of them.
+     */
     private static Path runtimeDir;
 
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(60);
@@ -704,7 +707,7 @@ class PageApiIT {
     static SketermOptions.Builder options(String instance) throws IOException {
 
         synchronized (PageApiIT.class) {
-            if (runtimeDir == null) runtimeDir = Files.createTempDirectory("skjava-it-");
+            if (runtimeDir == null) runtimeDir = Files.createTempDirectory(Path.of("/tmp"), "skjava-it-");
         }
 
         Path state = Path.of(System.getProperty("user.dir"), "build", "it-state",
