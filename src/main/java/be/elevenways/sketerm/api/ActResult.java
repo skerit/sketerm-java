@@ -2,6 +2,7 @@ package be.elevenways.sketerm.api;
 
 import be.elevenways.sketerm.json.Json;
 
+import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -10,6 +11,7 @@ import java.util.Map;
  * @param detail the server's description of what it did, for example "click at 25,19"
  * @param delta the compact tree of what changed, null when the follow-up snapshot failed
  * @param navigatedTo the new url when the act moved the view, otherwise null
+ * @param replayTime how long the recorded motion took, null when the input was synthesized ({@link Motion})
  */
 public record ActResult(int id,
                         Action action,
@@ -18,7 +20,8 @@ public record ActResult(int id,
                         String delta,
                         String deltaError,
                         String navigatedTo,
-                        boolean loadingAfter) {
+                        boolean loadingAfter,
+                        Duration replayTime) {
 
     static ActResult decode(Map<String, Object> structured) {
 
@@ -31,7 +34,8 @@ public record ActResult(int id,
                 Json.optStr(structured, "delta"),
                 Json.optStr(structured, "delta_error"),
                 Json.optStr(structured, "navigated_to"),
-                Json.optBool(structured, "loading_after", false));
+                Json.optBool(structured, "loading_after", false),
+                Motion.replayTime(structured));
     }
 
     /**

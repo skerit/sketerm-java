@@ -45,6 +45,12 @@ class LaunchTest {
                 options.command(), "the flag rides every launch");
         assertEquals(List.of("/opt/sketerm", "mcp", "--tools", "browser,core", "--name", "x"),
                 options.legacyCommand(), "and only it is dropped for an older server");
+
+        // The motion pack and its default ride the argv, before what a caller adds itself
+        SketermOptions moving = SketermOptions.builder().binaryPath("/opt/sketerm").toolGroups(null)
+                .motionPack("hand").motionDefault(Motion.REPLAY).extraArgs("--no-record").build();
+        assertEquals(List.of("/opt/sketerm", "mcp", "--structured", "--web-motion-pack", "hand",
+                "--web-motion-default", "replay", "--no-record"), moving.command(), "a pack and what it is used for");
     }
 
     @Test

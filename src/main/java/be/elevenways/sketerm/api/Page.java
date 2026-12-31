@@ -1057,10 +1057,19 @@ public final class Page {
      * Scroll by wheel deltas and report the settled position.
      */
     public ScrollResult scrollBy(int dx, int dy) {
+        return this.scrollBy(dx, dy, null);
+    }
+
+    /**
+     * @param motion null for the server's default ({@link SketermOptions.Builder#motionDefault})
+     * @throws UnavailableException when a replay was asked for that cannot happen; nothing was scrolled then
+     */
+    public ScrollResult scrollBy(int dx, int dy, Motion motion) {
 
         Map<String, Object> arguments = this.args();
         arguments.put("dx", dx);
         arguments.put("dy", dy);
+        ToolCalls.put(arguments, "motion", motion == null ? null : motion.wire());
 
         return this.scrolled(arguments);
     }
@@ -1171,6 +1180,15 @@ public final class Page {
     }
 
     public ActResult act(Ref ref, Action action, String value, Duration timeout) {
+        return this.act(ref, action, value, null, timeout);
+    }
+
+    /**
+     * @param motion null for the server's default ({@link SketermOptions.Builder#motionDefault}). Focusing and
+     *               scrolling into view move no pointer, so for them it has no meaning
+     * @throws UnavailableException when a replay was asked for that cannot happen; nothing was done then
+     */
+    public ActResult act(Ref ref, Action action, String value, Motion motion, Duration timeout) {
 
         this.refuseStale(ref);
 
@@ -1182,6 +1200,7 @@ public final class Page {
         arguments.put("id", ref.id());
         arguments.put("action", action.wire());
         ToolCalls.put(arguments, "value", value);
+        ToolCalls.put(arguments, "motion", motion == null ? null : motion.wire());
         ToolCalls.putTimeout(arguments, timeout);
 
         Map<String, Object> structured = this.calls.structured("web_act", arguments);

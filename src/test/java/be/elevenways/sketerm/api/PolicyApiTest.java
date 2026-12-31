@@ -150,6 +150,19 @@ class PolicyApiTest {
         assertNull(decoded.deadline(), "step 6: and so does a 0 deadline");
         assertEquals(Boolean.FALSE, decoded.allowPrivateAddresses(),
                 "step 6: while the private-address answer is a real one");
+
+        // 7. Files from any public host: one key more, and it goes with neither of the two that contradict it
+        NetworkPolicy open = NetworkPolicy.builder().allowHosts("example.test").publicSubresources().build();
+        assertEquals(Boolean.TRUE, open.toWire().get("public_subresources"), "step 7: the key went out");
+        assertEquals(open, NetworkPolicy.decode(Map.of("policy", open.toWire())), "step 7: and its echo re-types");
+        assertThrows(InvalidArgsException.class,
+                () -> NetworkPolicy.builder().publicSubresources().untrusted().build(), "step 7: not untrusted");
+        assertThrows(InvalidArgsException.class,
+                () -> NetworkPolicy.builder().publicSubresources().allowPrivateAddresses(true).build(),
+                "step 7: nor with private addresses");
+        assertThrows(ProtocolMismatchException.class,
+                () -> NetworkPolicy.decode(Map.of("policy", map("public_subresources", "yes"))),
+                "step 7: an echo of another type is no answer");
     }
 
     @Test

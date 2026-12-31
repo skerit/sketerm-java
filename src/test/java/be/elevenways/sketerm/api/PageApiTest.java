@@ -144,12 +144,45 @@ class PageApiTest {
         assertEquals(1280, shot.width(), "step 10: the width came from the facts");
         assertTrue(shot.isComplete(), "step 10: the decode matches the declared byte count");
 
-        // 11. Every single web_* call named the handle explicitly
+        // 11. Recorded motion is asked for by name, and the answer says how long it took; without it nothing is said
+        assertNull(act.replayTime(), "step 11: a synthesized click replayed nothing");
+        assertFalse(server.lastArguments("web_act").containsKey("motion"), "step 11: and asked for no motion");
+        server.on("web_act", facts(map("id", 3, "action", "click", "acted", true, "detail", "click at 25,19",
+                "motion", "replayed", "motion_ms", 612)));
+        server.on("web_scroll", facts(map("how", "wheel", "moved", true, "motion", "replayed", "motion_ms", 340)));
+        assertEquals(Duration.ofMillis(612), page.act(button, Action.CLICK, null, Motion.REPLAY, null).replayTime(),
+                "step 11: the replay's duration");
+        assertEquals("replay", server.lastArguments("web_act").get("motion"), "step 11: the mode went out");
+        assertEquals(Duration.ofMillis(340), page.scrollBy(0, 300, Motion.REPLAY).replayTime(),
+                "step 11: a scroll replays too");
+        assertEquals("replay", server.lastArguments("web_scroll").get("motion"), "step 11: by the same word");
+
+        // 12. Every single web_* call named the handle explicitly
         for (FakeSketermServer.Call call : server.calls()) {
             if (!call.tool().equals("web_open")) {
                 assertEquals(7, ((Number) call.arguments().get("pane")).intValue(),
-                        "step 11: " + call.tool() + " addressed the view by handle");
+                        "step 12: " + call.tool() + " addressed the view by handle");
             }
+        }
+    }
+
+    @Test
+    @DisplayName("A replay is offered only with a sound pack and a helper that does not say it cannot")
+    void motionPreflight() {
+
+        FakeSketermServer server = new FakeSketermServer();
+        Map<String, Object> pack = map("pack", "hand", "reaches", 440);
+
+        for (Object[] row : new Object[][]{
+                {null, null, null, false},
+                {pack, null, null, true},
+                {pack, null, true, true},
+                {pack, null, false, false},
+                {pack, "the pack is not installed", null, false}}) {
+            server.on("capabilities", facts(map("web_motion", row[0], "web_motion_broken", row[1],
+                    "web_motion_replay", row[2])));
+            assertEquals(row[3], server.browser().supportsMotionReplay(), "pack " + row[0] + ", broken " + row[1]
+                    + ", helper " + row[2]);
         }
     }
 

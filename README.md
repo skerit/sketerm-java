@@ -146,6 +146,22 @@ call, in order; a refused event stops the batch and the result says how many wer
 it answers as soon as a paint newer than `since` exists, or `unchanged` once the timeout passes. Sketerm
 answers one call at a time, so a long frame poll delays every other call on that session.
 
+#### Recorded motion
+
+A server started with a motion pack (`sketerm motion record`, installed below the child's `XDG_DATA_HOME`) can
+replay a person's recorded reaches, presses, key and wheel timing instead of synthesizing input:
+
+```java
+SketermOptions options = SketermOptions.builder().motionPack("my-mouse").build();   // a call still gets Motion.DIRECT
+page.act(ref, Action.CLICK, null, Motion.REPLAY, null).replayTime();                // hundreds of ms; null = synthesized
+page.scrollBy(0, 600, Motion.REPLAY);
+```
+
+`motionDefault(Motion.REPLAY)` makes replay what a call without a motion gets (without it the server's own
+configuration decides). A replay that cannot happen is
+refused and does nothing (`browser.supportsMotionReplay()` is the preflight). The pack is a recording of
+somebody's hand: keep the file private.
+
 Every call names its view handle explicitly (the `pane` argument), so several pages can be driven
 from one session without the server's "current view" ever deciding for you.
 
@@ -376,6 +392,10 @@ The rules the wire contract insists on, mirrored here:
 - explicit ports apply in every mode. A bare entry permits all ports ordinarily, but only the
   scheme's default port in untrusted mode. An omitted/empty top-level list in untrusted mode defaults
   to the opened URL's host **and effective port**.
+
+`publicSubresources()` lets the page's FILES (never its top-level document) come from any public host, with
+the address behind every name checked when it is connected to. It needs an ephemeral identity and goes with
+neither `untrusted()` nor private addresses; `browser.supportsPublicSubresources()` is the preflight.
 
 The vocabularies mirror the schema enums: `ResourceType`, `UrlScheme`, `PolicySource` and
 `DenialReason`. `exhausted_reason` is derived from members whose `latches()` is true, including

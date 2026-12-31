@@ -39,6 +39,10 @@ import java.util.Set;
  * @param maxNavigations main-frame loads, redirect hops included
  * @param deadline wall-clock budget from the open
  * @param untrusted null leaves the mode unset; true requires Linux headless, direct, ephemeral loading
+ * @param publicSubresources true lets the page's FILES come from any public host, with the address behind every
+ *                           name checked at connection time; the top-level document stays bound to allowHosts. It
+ *                           needs an ephemeral identity and excludes untrusted and private addresses. Null leaves
+ *                           it unset
  */
 public record NetworkPolicy(List<String> allowHosts,
                             List<String> allowSubresourceHosts,
@@ -50,7 +54,8 @@ public record NetworkPolicy(List<String> allowHosts,
                             Long maxBytes,
                             Integer maxNavigations,
                             Duration deadline,
-                            Boolean untrusted) {
+                            Boolean untrusted,
+                            Boolean publicSubresources) {
 
     /** Backward-compatible constructor for ordinary policies. */
     public NetworkPolicy(List<String> allowHosts, List<String> allowSubresourceHosts,
@@ -58,7 +63,16 @@ public record NetworkPolicy(List<String> allowHosts,
                          Boolean allowPrivateAddresses, Integer maxRequests, Long maxBytes,
                          Integer maxNavigations, Duration deadline) {
         this(allowHosts, allowSubresourceHosts, blockTypes, blockAds, allowSchemes,
-                allowPrivateAddresses, maxRequests, maxBytes, maxNavigations, deadline, null);
+                allowPrivateAddresses, maxRequests, maxBytes, maxNavigations, deadline, null, null);
+    }
+
+    /** Backward-compatible constructor for policies that say nothing of public subresources. */
+    public NetworkPolicy(List<String> allowHosts, List<String> allowSubresourceHosts,
+                         Set<ResourceType> blockTypes, Boolean blockAds, Set<UrlScheme> allowSchemes,
+                         Boolean allowPrivateAddresses, Integer maxRequests, Long maxBytes,
+                         Integer maxNavigations, Duration deadline, Boolean untrusted) {
+        this(allowHosts, allowSubresourceHosts, blockTypes, blockAds, allowSchemes,
+                allowPrivateAddresses, maxRequests, maxBytes, maxNavigations, deadline, untrusted, null);
     }
 
     /** Whether this policy requires the restricted helper, rather than ordinary loading. */
@@ -84,6 +98,12 @@ public record NetworkPolicy(List<String> allowHosts,
         if (Boolean.TRUE.equals(untrusted) && allowSchemes.stream()
                 .anyMatch(scheme -> scheme != UrlScheme.HTTP && scheme != UrlScheme.HTTPS)) {
             throw new InvalidArgsException("Untrusted policy allows HTTP/HTTPS only",
+                    "web_open", false, null);
+        }
+
+        if (Boolean.TRUE.equals(publicSubresources)
+                && (Boolean.TRUE.equals(untrusted) || Boolean.TRUE.equals(allowPrivateAddresses))) {
+            throw new InvalidArgsException("Public subresources go with neither untrusted loading nor private addresses",
                     "web_open", false, null);
         }
     }
@@ -159,6 +179,11 @@ public record NetworkPolicy(List<String> allowHosts,
         if (this.untrusted != null) {
             wire.put("untrusted", this.untrusted);
         }
+
+        if (this.publicSubresources != null) {
+            wire.put("public_subresources", this.publicSubresources);
+        }
+
         return wire;
     }
 
@@ -169,7 +194,8 @@ public record NetworkPolicy(List<String> allowHosts,
      * from its own input in two documented ways: allow_schemes always lists the effective set (the
      * http+https default included) and a budget the caller never set echoes as 0. A 0 budget is
      * decoded back to null - "unbounded" - so a decoded echo compares equal to the policy that
-     * asked for no budget at all.
+     * asked for no budget at all. The switches untrusted and public_subresources are echoed as false where
+     * nobody set them, and stay that answer.
      *
      * @return the decoded policy, or null when the answer carried none
      */
@@ -208,6 +234,15 @@ public record NetworkPolicy(List<String> allowHosts,
             }
             builder.untrusted(value);
         }
+
+        if (policy.containsKey("public_subresources")) {
+            Object mode = policy.get("public_subresources");
+            if (!(mode instanceof Boolean value)) {
+                throw new ProtocolMismatchException("policy.public_subresources must be a boolean");
+            }
+            builder.publicSubresources(value);
+        }
+
         Long requests = positive(policy, "max_requests");
         Long bytes = positive(policy, "max_bytes");
         Long navigations = positive(policy, "max_navigations");
@@ -249,6 +284,7 @@ public record NetworkPolicy(List<String> allowHosts,
         private Integer maxNavigations;
         private Duration deadline;
         private Boolean untrusted;
+        private Boolean publicSubresources;
 
         private Builder() {
         }
@@ -264,6 +300,20 @@ public record NetworkPolicy(List<String> allowHosts,
         /** Set mode explicitly; omit this call on live patches, even when the value is false. */
         public Builder untrusted(boolean untrusted) {
             this.untrusted = untrusted;
+            return this;
+        }
+
+        /**
+         * Let the page's files come from any public host, each address checked when it is connected to; preflight
+         * with {@link Browser#supportsPublicSubresources()}. Needs an ephemeral identity.
+         */
+        public Builder publicSubresources() {
+            return this.publicSubresources(true);
+        }
+
+        /** Set it explicitly; omit this call on live patches, even when the value is false. */
+        public Builder publicSubresources(boolean publicSubresources) {
+            this.publicSubresources = publicSubresources;
             return this;
         }
 
@@ -362,7 +412,8 @@ public record NetworkPolicy(List<String> allowHosts,
                     this.maxBytes,
                     this.maxNavigations,
                     this.deadline,
-                    this.untrusted);
+                    this.untrusted,
+                    this.publicSubresources);
         }
 
         private static void add(List<String> target, Collection<String> hosts) {

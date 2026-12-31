@@ -33,6 +33,8 @@ public final class SketermOptions {
     private final Map<String, String> environment;
     private final Duration defaultTimeout;
     private final Duration startTimeout;
+    private final String motionPack;
+    private final Motion motionDefault;
 
     private SketermOptions(Builder builder) {
         this.binaryPath = builder.binaryPath;
@@ -44,6 +46,8 @@ public final class SketermOptions {
         this.environment = Collections.unmodifiableMap(new LinkedHashMap<>(builder.environment));
         this.defaultTimeout = builder.defaultTimeout;
         this.startTimeout = builder.startTimeout;
+        this.motionPack = builder.motionPack;
+        this.motionDefault = builder.motionDefault;
     }
 
     public static Builder builder() {
@@ -103,6 +107,20 @@ public final class SketermOptions {
     }
 
     /**
+     * @return the installed motion pack {@link Motion#REPLAY} uses, or null for the server's own configuration
+     */
+    public String motionPack() {
+        return this.motionPack;
+    }
+
+    /**
+     * @return what an action that names no motion gets, or null for the server's own configuration
+     */
+    public Motion motionDefault() {
+        return this.motionDefault;
+    }
+
+    /**
      * @return the full argv, the executable first
      */
     public List<String> command() {
@@ -137,6 +155,16 @@ public final class SketermOptions {
             command.add(this.instanceName);
         }
 
+        if (this.motionPack != null && !this.motionPack.isBlank()) {
+            command.add("--web-motion-pack");
+            command.add(this.motionPack);
+        }
+
+        if (this.motionDefault != null) {
+            command.add("--web-motion-default");
+            command.add(this.motionDefault.wire());
+        }
+
         command.addAll(this.extraArgs);
 
         return List.copyOf(command);
@@ -152,6 +180,8 @@ public final class SketermOptions {
         private final Map<String, String> environment = new LinkedHashMap<>();
         private Duration defaultTimeout = Duration.ofSeconds(30);
         private Duration startTimeout;
+        private String motionPack;
+        private Motion motionDefault;
 
         private Builder() {
         }
@@ -219,6 +249,24 @@ public final class SketermOptions {
          */
         public Builder startTimeout(Duration startTimeout) {
             this.startTimeout = startTimeout;
+            return this;
+        }
+
+        /**
+         * @param motionPack the name of a pack installed for the child ({@code sketerm motion list}, below its
+         *                   XDG_DATA_HOME). It is a recording of a person's hand: treat the file as private
+         */
+        public Builder motionPack(String motionPack) {
+            this.motionPack = motionPack;
+            return this;
+        }
+
+        /**
+         * @param motionDefault what a click, a hover, a fill or a scrollBy gets that names no motion; null leaves it
+         *                      to the server's configuration, which is {@link Motion#DIRECT} unless it says otherwise
+         */
+        public Builder motionDefault(Motion motionDefault) {
+            this.motionDefault = motionDefault;
             return this;
         }
 

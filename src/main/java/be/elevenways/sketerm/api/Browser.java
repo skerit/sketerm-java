@@ -454,6 +454,28 @@ public final class Browser {
     }
 
     /**
+     * Preflight: whether a policy may let a page's files come from any public host
+     * ({@link NetworkPolicy.Builder#publicSubresources()}).
+     *
+     * @return the capabilities report's web_public_subresources flag, false when the server names none
+     */
+    public boolean supportsPublicSubresources() {
+        return this.capability("web_public_subresources");
+    }
+
+    /**
+     * Preflight: whether {@link Motion#REPLAY} can work: a motion pack is loaded, its setup is not broken and the
+     * helper, once it runs, replays.
+     *
+     * @return false when the server names no pack
+     */
+    public boolean supportsMotionReplay() {
+        Map<String, Object> capabilities = this.calls.structured("capabilities", ToolCalls.args());
+        return capabilities.get("web_motion") != null && capabilities.get("web_motion_broken") == null
+                && (capabilities.get("web_motion_replay") == null || fact(capabilities, "web_motion_replay"));
+    }
+
+    /**
      * Current helper's verified installation-acknowledgement support. False also means unknown:
      * web_policy_ack is null before the first helper handshake. An untrusted open verifies it itself.
      */
